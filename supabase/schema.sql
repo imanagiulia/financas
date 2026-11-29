@@ -61,12 +61,16 @@ CREATE TABLE IF NOT EXISTS public.debts (
     user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     creditor TEXT,
+    principal_amount DOUBLE PRECISION,
     total_amount DOUBLE PRECISION NOT NULL,
     paid_amount DOUBLE PRECISION DEFAULT 0.0,
     installments INTEGER,
     remaining_installments INTEGER,
     monthly_payment DOUBLE PRECISION,
+    has_interest BOOLEAN DEFAULT FALSE,
     interest_rate DOUBLE PRECISION,
+    interest_period TEXT,
+    interest_type TEXT,
     due_day INTEGER,
     due_date DATE,
     active BOOLEAN DEFAULT TRUE,
@@ -74,6 +78,10 @@ CREATE TABLE IF NOT EXISTS public.debts (
     display_order INTEGER DEFAULT 0,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+ALTER TABLE public.debts ADD COLUMN IF NOT EXISTS principal_amount DOUBLE PRECISION;
+ALTER TABLE public.debts ADD COLUMN IF NOT EXISTS has_interest BOOLEAN DEFAULT FALSE;
+ALTER TABLE public.debts ADD COLUMN IF NOT EXISTS interest_period TEXT;
+ALTER TABLE public.debts ADD COLUMN IF NOT EXISTS interest_type TEXT;
 CREATE INDEX IF NOT EXISTS idx_debts_user_order ON public.debts (user_id, display_order ASC);
 
 -- 6. Pagamentos de Dividas

@@ -1,9 +1,17 @@
 from urllib.parse import urlparse
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker, declarative_base
 from sqlalchemy.pool import NullPool
 
 from app.core.config import DATABASE_URL, IS_VERCEL
+
+
+DEBT_MIGRATION_COLUMNS = [
+    ("principal_amount", "DOUBLE PRECISION", "FLOAT"),
+    ("has_interest", "BOOLEAN DEFAULT FALSE", "BOOLEAN DEFAULT 0"),
+    ("interest_period", "TEXT", "VARCHAR"),
+    ("interest_type", "TEXT", "VARCHAR"),
+]
 
 
 def _build_engine():
@@ -39,6 +47,33 @@ def _build_engine():
 engine = _build_engine()
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
+
+_migrated_engines: set[int] = set()
+
+
+def ensure_schema_migrations(target_engine=None) -> None:
+    """Garante colunas novas na tabela debts em bancos SQLite ou PostgreSQL ja existentes."""
+    eng = target_engine or engine
+    eng_id = id(eng)
+    if eng_id in _migrated_engines:
+        return
+
+    inspector = inspect(eng)
+    if not inspector.has_table("debts"):
+        return
+
+    existing_cols = {col["name"] for col in inspector.get_columns("debts")}
+    missing = [col for col in DEBT_MIGRATION_COLUMNS if col[0] not in existing_cols]
+    if missing:
+        is_sqlite = eng.dialect.name == "sqlite"
+        with eng.begin() as conn:
+            for col_name, pg_type, sqlite_type in missing:
+                if is_sqlite:
+                    conn.execute(text(f"ALTER TABLE debts ADD COLUMN {col_name} {sqlite_type}"))
+                else:
+                    conn.execute(text(f"ALTER TABLE debts ADD COLUMN IF NOT EXISTS {col_name} {pg_type}"))
+
+    _migrated_engines.add(eng_id)
 
 
 def get_db():

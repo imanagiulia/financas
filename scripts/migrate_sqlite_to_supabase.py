@@ -233,16 +233,22 @@ def migrate(
         # 5. Debts
         debt_map: dict[int, int] = {}
         for row in debts:
+            raw_rate = float(row["interest_rate"]) if row.get("interest_rate") is not None else None
+            has_int = bool(row["has_interest"]) if row.get("has_interest") is not None else bool(raw_rate and raw_rate > 0)
             d = models.Debt(
                 user_id=target_uid,
                 name=row["name"],
                 creditor=row.get("creditor"),
+                principal_amount=float(row["principal_amount"]) if row.get("principal_amount") is not None else None,
                 total_amount=float(row["total_amount"]),
                 paid_amount=float(row.get("paid_amount") or 0.0),
                 installments=row.get("installments"),
                 remaining_installments=row.get("remaining_installments"),
                 monthly_payment=float(row["monthly_payment"]) if row.get("monthly_payment") is not None else None,
-                interest_rate=float(row["interest_rate"]) if row.get("interest_rate") is not None else None,
+                has_interest=has_int,
+                interest_rate=raw_rate if has_int else None,
+                interest_period=row.get("interest_period") or ("monthly" if has_int else None),
+                interest_type=row.get("interest_type") or ("compound" if has_int else None),
                 due_day=row.get("due_day"),
                 due_date=_parse_date(row.get("due_date")),
                 active=bool(row.get("active", True)),

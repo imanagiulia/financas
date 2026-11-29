@@ -37,16 +37,22 @@ function app() {
     debts: [],
     debtModal: false,
     debtEdit: null,
+    debtManualOverride: false,
+    debtRemainingTouched: false,
     showInactive: false,
     debtForm: {
       name: '',
       creditor: '',
+      principal_amount: '',
       total_amount: '',
       paid_amount: 0,
       installments: '',
       remaining_installments: '',
       monthly_payment: '',
+      has_interest: false,
       interest_rate: '',
+      interest_period: 'monthly',
+      interest_type: 'compound',
       due_day: '',
       due_date: '',
       notes: ''
@@ -771,50 +777,281 @@ function app() {
       }
     },
 
+    get debtCalcPreview() {
+      const rate = parseFloat(this.debtForm.interest_rate) || 0;
+      const period = this.debtForm.interest_period || 'monthly';
+      const kind = this.debtForm.interest_type || 'compound';
+      const principal = parseFloat(this.debtForm.principal_amount) || 0;
+      const total = parseFloat(this.debtForm.total_amount) || 0;
+
+      let monthlyDec = 0;
+      if (rate > 0) {
+        if (period === 'yearly') {
+          monthlyDec = kind === 'simple' ? (rate / 100) / 12 : Math.pow(1 + rate / 100, 1 / 12) - 1;
+        } else {
+          monthlyDec = rate / 100;
+        }
+      }
+      const yearlyPct = monthlyDec > 0
+        ? (kind === 'simple' ? monthlyDec * 12 * 100 : (Math.pow(1 + monthlyDec, 12) - 1) * 100)
+        : 0;
+
+      return {
+        monthlyRatePct: monthlyDec * 100,
+        yearlyRatePct: yearlyPct,
+        totalInterest: Math.max(total - principal, 0),
+      };
+    },
+
+    computeDebtFormula() {
+      const n = parseInt(this.debtForm.installments);
+      const hasValidN = !isNaN(n) && n > 0;
+
+      if (!this.debtForm.has_interest) {
+        const total = parseFloat(this.debtForm.total_amount);
+        if (!isNaN(total) && total > 0 && hasValidN && n > 1) {
+          return {
+            monthly_payment: Number((total / n).toFixed(2)),
+            total_amount: Number(total.toFixed(2)),
+          };
+        }
+        return {
+          monthly_payment: null,
+          total_amount: !isNaN(total) ? Number(total.toFixed(2)) : null,
+        };
+      }
+
+      const base = parseFloat(this.debtForm.principal_amount);
+      if (isNaN(base) || base <= 0) {
+        return { monthly_payment: null, total_amount: null };
+      }
+
+      const rate = parseFloat(this.debtForm.interest_rate) || 0;
+      const period = this.debtForm.interest_period || 'monthly';
+      const kind = this.debtForm.interest_type || 'compound';
+
+      let i = 0;
+      if (rate > 0) {
+        if (period === 'yearly') {
+          i = kind === 'simple' ? (rate / 100) / 12 : Math.pow(1 + rate / 100, 1 / 12) - 1;
+        } else {
+          i = rate / 100;
+        }
+      }
+
+      if (!hasValidN) {
+        return { monthly_payment: null, total_amount: Number(base.toFixed(2)) };
+      }
+
+      let pmt;
+      let totalFinal;
+      if (i <= 0) {
+        pmt = n > 1 ? Number((base / n).toFixed(2)) : Number(base.toFixed(2));
+        totalFinal = Number(base.toFixed(2));
+      } else if (kind === 'simple') {
+        const exactTotal = base * (1 + i * n);
+        pmt = Number((exactTotal / n).toFixed(2));
+        totalFinal = Number((pmt * n).toFixed(2));
+      } else {
+        if (n === 1) {
+          pmt = Number((base * (1 + i)).toFixed(2));
+          totalFinal = pmt;
+        } else {
+          const factor = (i * Math.pow(1 + i, n)) / (Math.pow(1 + i, n) - 1);
+          pmt = Number((base * factor).toFixed(2));
+          totalFinal = Number((pmt * n).toFixed(2));
+        }
+      }
+
+      return { monthly_payment: pmt, total_amount: totalFinal };
+    },
+
+    recalculateDebtFields() {
+      this.debtManualOverride = false;
+      const res = this.computeDebtFormula();
+
+      if (!this.debtForm.has_interest) {
+        const n = parseInt(this.debtForm.installments);
+        if (!isNaN(n) && n > 1 && res.monthly_payment !== null) {
+          this.debtForm.monthly_payment = res.monthly_payment.toFixed(2);
+        } else if (isNaN(n) || n <= 1) {
+          this.debtForm.monthly_payment = '';
+        }
+        return;
+      }
+
+      if (res.total_amount !== null) {
+        this.debtForm.total_amount = res.total_amount.toFixed(2);
+      }
+      if (res.monthly_payment !== null) {
+        this.debtForm.monthly_payment = res.monthly_payment.toFixed(2);
+      } else {
+        this.debtForm.monthly_payment = '';
+      }
+    },
+
+    onToggleDebtInterest() {
+      this.debtManualOverride = false;
+      if (this.debtForm.has_interest) {
+        if (!this.debtForm.principal_amount && this.debtForm.total_amount) {
+          this.debtForm.principal_amount = this.debtForm.total_amount;
+        }
+        if (!this.debtForm.interest_period) this.debtForm.interest_period = 'monthly';
+        if (!this.debtForm.interest_type) this.debtForm.interest_type = 'compound';
+      } else {
+        if (this.debtForm.principal_amount) {
+          this.debtForm.total_amount = this.debtForm.principal_amount;
+        }
+      }
+      this.recalculateDebtFields();
+    },
+
+    onDebtTotalInput() {
+      this.recalculateDebtFields();
+    },
+
+    onDebtPrincipalInput() {
+      this.recalculateDebtFields();
+    },
+
+    onDebtInstallmentsInput() {
+      if (!this.debtEdit && !this.debtRemainingTouched) {
+        this.debtForm.remaining_installments = this.debtForm.installments;
+      }
+      this.recalculateDebtFields();
+    },
+
+    onDebtRateChange() {
+      this.recalculateDebtFields();
+    },
+
+    onDebtMonthlyInput() {
+      this.debtManualOverride = true;
+      if (this.debtForm.has_interest) {
+        const n = parseInt(this.debtForm.installments);
+        const pmt = parseFloat(this.debtForm.monthly_payment);
+        if (!isNaN(n) && n > 0 && !isNaN(pmt) && pmt >= 0) {
+          this.debtForm.total_amount = (pmt * n).toFixed(2);
+        }
+      }
+    },
+
+    onDebtFinalTotalInput() {
+      this.debtManualOverride = true;
+    },
+
+    formatDebtInterestBadge(d) {
+      if (d && (d.has_interest || (d.interest_rate && d.interest_rate > 0)) && d.interest_rate) {
+        const per = d.interest_period === 'yearly' ? 'a.a.' : 'a.m.';
+        const tp = d.interest_type === 'simple' ? 'Simples' : 'Price';
+        return `${String(d.interest_rate).replace('.', ',')}% ${per} · ${tp}`;
+      }
+      if (d && !d.has_interest && d.installments && d.installments > 1) {
+        return 'Sem juros';
+      }
+      return '';
+    },
+
     openDebtModal(d = null) {
       this.debtEdit = d;
-      this.debtForm = d
-        ? {
-            name: d.name,
-            creditor: d.creditor || '',
-            total_amount: d.total_amount,
-            paid_amount: d.paid_amount,
-            installments: d.installments || '',
-            remaining_installments: d.remaining_installments || '',
-            monthly_payment: d.monthly_payment || '',
-            interest_rate: d.interest_rate || '',
-            due_day: d.due_day || '',
-            due_date: d.due_date || '',
-            notes: d.notes || ''
-          }
-        : {
-            name: '',
-            creditor: '',
-            total_amount: '',
-            paid_amount: 0,
-            installments: '',
-            remaining_installments: '',
-            monthly_payment: '',
-            interest_rate: '',
-            due_day: '',
-            due_date: '',
-            notes: ''
-          };
+      this.debtManualOverride = false;
+      this.debtRemainingTouched = Boolean(d);
+      if (d) {
+        const hasInt = Boolean(d.has_interest || (d.interest_rate !== null && d.interest_rate !== undefined && d.interest_rate > 0));
+        this.debtForm = {
+          name: d.name,
+          creditor: d.creditor || '',
+          principal_amount: hasInt ? (d.principal_amount || d.total_amount) : '',
+          total_amount: d.total_amount,
+          paid_amount: d.paid_amount || 0,
+          installments: d.installments || '',
+          remaining_installments: d.remaining_installments !== null && d.remaining_installments !== undefined ? d.remaining_installments : '',
+          monthly_payment: d.monthly_payment !== null && d.monthly_payment !== undefined ? d.monthly_payment : '',
+          has_interest: hasInt,
+          interest_rate: hasInt && d.interest_rate ? d.interest_rate : '',
+          interest_period: d.interest_period || 'monthly',
+          interest_type: d.interest_type || 'compound',
+          due_day: d.due_day || '',
+          due_date: d.due_date || '',
+          notes: d.notes || ''
+        };
+      } else {
+        this.debtForm = {
+          name: '',
+          creditor: '',
+          principal_amount: '',
+          total_amount: '',
+          paid_amount: 0,
+          installments: '',
+          remaining_installments: '',
+          monthly_payment: '',
+          has_interest: false,
+          interest_rate: '',
+          interest_period: 'monthly',
+          interest_type: 'compound',
+          due_day: '',
+          due_date: '',
+          notes: ''
+        };
+      }
       this.debtModal = true;
     },
 
     async saveDebt() {
       try {
+        if (!this.debtForm.name || !this.debtForm.name.trim()) {
+          this.toast('Informe o título da dívida.', 'error');
+          return;
+        }
+
+        const hasInterest = Boolean(this.debtForm.has_interest);
+        if (hasInterest) {
+          const principal = parseFloat(this.debtForm.principal_amount);
+          if (isNaN(principal) || principal <= 0) {
+            this.toast('Informe o valor original/financiado da dívida.', 'error');
+            return;
+          }
+          const rate = parseFloat(this.debtForm.interest_rate);
+          if (isNaN(rate) || rate <= 0) {
+            this.toast('Informe uma taxa de juros maior que zero ou desmarque a opção de juros.', 'error');
+            return;
+          }
+        } else {
+          const total = parseFloat(this.debtForm.total_amount);
+          if (isNaN(total) || total <= 0) {
+            this.toast('Informe o valor total da dívida.', 'error');
+            return;
+          }
+        }
+
+        const installments = this.debtForm.installments ? parseInt(this.debtForm.installments) : null;
+        const totalAmount = parseFloat(this.debtForm.total_amount);
+        let monthlyPayment = this.debtForm.monthly_payment !== '' && this.debtForm.monthly_payment !== null
+          ? parseFloat(this.debtForm.monthly_payment)
+          : null;
+
+        if (!hasInterest && installments && installments > 1 && (monthlyPayment === null || isNaN(monthlyPayment))) {
+          monthlyPayment = Number((totalAmount / installments).toFixed(2));
+        }
+
         const b = {
-          ...this.debtForm,
-          total_amount: parseFloat(this.debtForm.total_amount),
+          name: this.debtForm.name.trim(),
+          creditor: this.debtForm.creditor || null,
+          principal_amount: hasInterest ? parseFloat(this.debtForm.principal_amount) : null,
+          total_amount: totalAmount,
           paid_amount: parseFloat(this.debtForm.paid_amount) || 0,
-          installments: this.debtForm.installments ? parseInt(this.debtForm.installments) : null,
-          remaining_installments: this.debtForm.remaining_installments ? parseInt(this.debtForm.remaining_installments) : null,
-          monthly_payment: this.debtForm.monthly_payment ? parseFloat(this.debtForm.monthly_payment) : null,
-          interest_rate: this.debtForm.interest_rate ? parseFloat(this.debtForm.interest_rate) : null,
+          installments,
+          remaining_installments: this.debtForm.remaining_installments !== '' && this.debtForm.remaining_installments !== null
+            ? parseInt(this.debtForm.remaining_installments)
+            : null,
+          monthly_payment: monthlyPayment,
+          has_interest: hasInterest,
+          interest_rate: hasInterest && this.debtForm.interest_rate !== '' ? parseFloat(this.debtForm.interest_rate) : null,
+          interest_period: hasInterest ? (this.debtForm.interest_period || 'monthly') : null,
+          interest_type: hasInterest ? (this.debtForm.interest_type || 'compound') : null,
           due_day: this.debtForm.due_day ? parseInt(this.debtForm.due_day) : null,
-          due_date: this.debtForm.due_date || null
+          due_date: this.debtForm.due_date || null,
+          notes: this.debtForm.notes || null,
         };
         if (this.debtEdit) {
           await this.api('PUT', '/debts/' + this.debtEdit.id, b);

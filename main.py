@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import AUTO_CREATE_TABLES, CORS_ORIGINS
-from app.core.database import engine, Base
+from app.core.database import engine, Base, ensure_schema_migrations
 from app.api.router import api_router, describe_db_error
 import models  # noqa: F401 - garante registro de todos os modelos no Base
 
@@ -24,6 +24,7 @@ async def lifespan(app: FastAPI):
     if AUTO_CREATE_TABLES:
         try:
             Base.metadata.create_all(bind=engine)
+            ensure_schema_migrations(engine)
         except Exception as e:
             print(f"[STARTUP] Aviso ao inicializar tabelas: {e}")
 
