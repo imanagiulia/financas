@@ -73,21 +73,38 @@ class MarkPaidRequest(BaseModel):
 class DebtCreate(BaseModel):
     name: str
     creditor: Optional[str] = None
+    principal_amount: Optional[float] = None
     total_amount: float
     paid_amount: Optional[float] = 0.0
     installments: Optional[int] = None
     remaining_installments: Optional[int] = None
     monthly_payment: Optional[float] = None
+    has_interest: Optional[bool] = None
     interest_rate: Optional[float] = None
+    interest_period: Optional[str] = None  # monthly | yearly
+    interest_type: Optional[str] = None    # compound | simple
     due_day: Optional[int] = None
     due_date: Optional[date] = None
     notes: Optional[str] = None
     display_order: Optional[int] = 0
 
-class DebtUpdate(DebtCreate):
+class DebtUpdate(BaseModel):
     name: Optional[str] = None
+    creditor: Optional[str] = None
+    principal_amount: Optional[float] = None
     total_amount: Optional[float] = None
+    paid_amount: Optional[float] = None
+    installments: Optional[int] = None
+    remaining_installments: Optional[int] = None
+    monthly_payment: Optional[float] = None
+    has_interest: Optional[bool] = None
+    interest_rate: Optional[float] = None
+    interest_period: Optional[str] = None
+    interest_type: Optional[str] = None
+    due_day: Optional[int] = None
+    due_date: Optional[date] = None
     active: Optional[bool] = None
+    notes: Optional[str] = None
     display_order: Optional[int] = None
 
 class DebtReorder(BaseModel):
@@ -97,12 +114,16 @@ class DebtOut(BaseModel):
     id: int
     name: str
     creditor: Optional[str]
+    principal_amount: Optional[float] = None
     total_amount: float
     paid_amount: float
     installments: Optional[int]
     remaining_installments: Optional[int]
     monthly_payment: Optional[float]
+    has_interest: Optional[bool] = False
     interest_rate: Optional[float]
+    interest_period: Optional[str] = None
+    interest_type: Optional[str] = None
     due_day: Optional[int]
     due_date: Optional[date]
     active: bool

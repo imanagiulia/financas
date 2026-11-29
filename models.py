@@ -86,12 +86,16 @@ class Debt(Base):
     user_id = Column(Uuid(as_uuid=False), nullable=False, index=True)
     name = Column(String, nullable=False)
     creditor = Column(String, nullable=True)
+    principal_amount = Column(Float, nullable=True)     # valor original antes dos juros
     total_amount = Column(Float, nullable=False)
     paid_amount = Column(Float, default=0.0)
     installments = Column(Integer, nullable=True)       # total de parcelas
     remaining_installments = Column(Integer, nullable=True)
     monthly_payment = Column(Float, nullable=True)
-    interest_rate = Column(Float, nullable=True)        # % ao mes
+    has_interest = Column(Boolean, default=False, nullable=True)
+    interest_rate = Column(Float, nullable=True)        # % conforme interest_period
+    interest_period = Column(String, nullable=True)     # "monthly" | "yearly"
+    interest_type = Column(String, nullable=True)       # "compound" | "simple"
     due_day = Column(Integer, nullable=True)            # dia do mes do vencimento
     due_date = Column(Date, nullable=True)              # para dividas nao parceladas
     active = Column(Boolean, default=True)

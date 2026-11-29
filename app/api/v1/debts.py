@@ -2,10 +2,16 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from database import get_db
+from app.core.database import ensure_schema_migrations
 from models import Debt, DebtPayment
 from schemas import DebtCreate, DebtUpdate, DebtPaymentCreate, DebtReorder
 from auth import AuthUser, get_current_user
 from app.services.investment_service import round_brl
+from app.services.debt_service import (
+    apply_debt_update,
+    normalize_debt_create_payload,
+    serialize_debt,
+)
 
 router = APIRouter()
 
@@ -15,20 +21,14 @@ def list_debts(
     current_user: AuthUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    ensure_schema_migrations(db.get_bind())
     debts = (
         db.query(Debt)
         .filter(Debt.user_id == current_user.id)
         .order_by(Debt.display_order.asc(), Debt.created_at.desc(), Debt.id.asc())
         .all()
     )
-    result = []
-    for d in debts:
-        pct = (d.paid_amount / d.total_amount * 100) if d.total_amount > 0 else 0
-        result.append({
-            **{c.name: getattr(d, c.name) for c in d.__table__.columns},
-            "progress_pct": round(pct, 1),
-        })
-    return result
+    return [serialize_debt(d) for d in debts]
 
 
 @router.post("")
@@ -37,11 +37,13 @@ def create_debt(
     current_user: AuthUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    d = Debt(user_id=current_user.id, **data.model_dump())
+    ensure_schema_migrations(db.get_bind())
+    normalized = normalize_debt_create_payload(data.model_dump())
+    d = Debt(user_id=current_user.id, **normalized)
     db.add(d)
     db.commit()
     db.refresh(d)
-    return d
+    return serialize_debt(d)
 
 
 @router.put("/reorder")
@@ -51,6 +53,7 @@ def reorder_debts(
     current_user: AuthUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    ensure_schema_migrations(db.get_bind())
     for index, debt_id in enumerate(data.debt_ids):
         (
             db.query(Debt)
@@ -68,6 +71,7 @@ def update_debt(
     current_user: AuthUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    ensure_schema_migrations(db.get_bind())
     d = (
         db.query(Debt)
         .filter(Debt.id == did, Debt.user_id == current_user.id)
@@ -75,15 +79,10 @@ def update_debt(
     )
     if not d:
         raise HTTPException(status_code=404, detail="Divida nao encontrada")
-    for k, v in data.model_dump(exclude_none=True).items():
-        setattr(d, k, v)
+    apply_debt_update(d, data.model_dump(exclude_unset=True))
     db.commit()
     db.refresh(d)
-    pct = (d.paid_amount / d.total_amount * 100) if d.total_amount > 0 else 0
-    return {
-        **{c.name: getattr(d, c.name) for c in d.__table__.columns},
-        "progress_pct": round(pct, 1),
-    }
+    return serialize_debt(d)
 
 
 @router.delete("/{did}")
